@@ -22,9 +22,9 @@ marketplace-reprice: build fetch-reprice-script
 deploy: build
 	docker compose run -w /code/cdk --rm devenv cdk deploy \
 	--require-approval never \
-	--parameters AlbCertificateArn=arn:aws:acm:us-east-1:992593896645:certificate/951d2b92-e609-4c1c-aaab-d3f07ef43971 \
+	--parameters AlbCertificateArn=arn:aws:acm:us-east-1:992593896645:certificate/3baa5b8c-1d38-4b7f-b265-52f2d297c602 \
 	--parameters AlbIngressCidr=0.0.0.0/0 \
-	--parameters AsgAmiIdv210=ami-084d5031be9bf8771 \
+	--parameters AsgAmiIdv220=ami-017ae06ea0dae1b1b \
 	--parameters AsgDataVolumeSize=102 \
 	--parameters AsgReprovisionString=20241219.1 \
 	--parameters AsgDiskUsageAlarmThreshold=75 \

@@ -1,4 +1,4 @@
-FROM ordinaryexperts/aws-marketplace-patterns-devenv:2.8.3
+FROM ordinaryexperts/aws-marketplace-patterns-devenv:2.8.7
 
 # install dependencies
 RUN mkdir -p /tmp/code/cdk/blueskypds
