@@ -1,5 +1,7 @@
 # Unreleased
 
+* Flatten Marketplace pricing to $0.02/hr across all instance dimensions
+
 # 2.1.0
 
 * Upgrade Bluesky PDS from `0.4.219` to `0.4.5009` (latest upstream)
