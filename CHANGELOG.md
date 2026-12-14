@@ -1,5 +1,11 @@
 # Unreleased
 
+* Upgrade Bluesky PDS from `0.4.5009` to `0.4.5069`
+  * Bundles Node 24.22.1 and goat 0.2.7; no `pds.env` or data migration changes
+  * Upstream raised the installer's sample `PDS_BLOB_UPLOAD_LIMIT` from 100 MB to 300 MB; this pattern's own default is unchanged
+* Upgrade oe-patterns-cdk-common 4.5.2 -> 4.7.0 (no change to this stack's resources; this pattern has no Aurora database)
+* devenv 2.8.3 -> 2.8.7
+* Bump versioned AMI parameter to `AsgAmiIdv220`
 * Flatten Marketplace pricing to $0.02/hr across all instance dimensions
 
 # 2.1.0
