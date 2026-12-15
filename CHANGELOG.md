@@ -1,5 +1,16 @@
 # Unreleased
 
+# 2.2.0
+
+* Upgrade Bluesky PDS from `0.4.5009` to `0.4.5069`
+  * Bundles Node 24.22.1 (June 2026 Node security releases) and goat 0.2.7
+  * Adds permissioned "spaces". On first start, the PDS prepares existing accounts in the background: it updates local storage, creates an encryption (KEM) key per account, and publishes it to the account's DID document, spread over a randomized window of up to 24 hours. Progress shows in `/xrpc/_health` under `spacesMigration`. No action is needed; upstream's `PDS_SPACES_MIGRATION` setting (default `enabled`) can pause it if required.
+  * Upstream raised the installer's sample `PDS_BLOB_UPLOAD_LIMIT` from 100 MB to 300 MB; this pattern's own default is unchanged
+* Upgrade oe-patterns-cdk-common 4.5.2 -> 4.7.0 (no change to this stack's resources; this pattern has no Aurora database)
+* devenv 2.8.3 -> 2.8.7
+* Bump versioned AMI parameter to `AsgAmiIdv220`
+* Flatten Marketplace pricing to $0.02/hr across all instance dimensions
+
 # 2.1.0
 
 * Upgrade Bluesky PDS from `0.4.219` to `0.4.5009` (latest upstream)

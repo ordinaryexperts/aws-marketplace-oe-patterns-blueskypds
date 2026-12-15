@@ -13,7 +13,7 @@ rm $SCRIPT_PREINSTALL
 #  * https://github.com/bluesky-social/pds?tab=readme-ov-file#self-hosting-pds
 #
 
-PDS_VERSION=0.4.5009
+PDS_VERSION=0.4.5069
 
 apt-get update && apt-get upgrade -y
 

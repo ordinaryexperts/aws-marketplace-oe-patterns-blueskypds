@@ -26,8 +26,8 @@ else:
     except:
         template_version = "CICD"
 
-AMI_ID = "ami-042f8d9538d2cdf98"  # ordinary-experts-patterns-blueskypds-2.1.0-20260720-0503 (prod — for Marketplace submission)
-NEXT_RELEASE_PREFIX = "v210"
+AMI_ID = "ami-0c7eac622f426e532"  # ordinary-experts-patterns-blueskypds-2.2.0-20261214-1025
+NEXT_RELEASE_PREFIX = "v220"
 
 class BlueskypdsStack(Stack):
 
