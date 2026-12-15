@@ -1,5 +1,7 @@
 # Unreleased
 
+# 2.2.0
+
 * Upgrade Bluesky PDS from `0.4.5009` to `0.4.5069`
   * Bundles Node 24.22.1 (June 2026 Node security releases) and goat 0.2.7
   * Adds permissioned "spaces". On first start, the PDS prepares existing accounts in the background: it updates local storage, creates an encryption (KEM) key per account, and publishes it to the account's DID document, spread over a randomized window of up to 24 hours. Progress shows in `/xrpc/_health` under `spacesMigration`. No action is needed; upstream's `PDS_SPACES_MIGRATION` setting (default `enabled`) can pause it if required.
