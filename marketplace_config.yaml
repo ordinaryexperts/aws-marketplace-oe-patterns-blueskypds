@@ -21,16 +21,16 @@ template_pattern: "blueskypds"
 include_standalone_ami: false
 
 # AMI / OS metadata
-operating_system: "UBUNTU"
-operating_system_version: "24.04"
-username: "ubuntu"
+operating_system: "DEBIAN"
+operating_system_version: "13"
+username: "admin"
 recommended_instance_type: "t4g.small"
 
 usage_instructions: >-
   Run the stack, providing valid parameters. When the stack creation completes,
   go to the outputs of the stack and open the URL in your browser. To create the
   initial user account, connect to the EC2 instance via Session Manager and run
-  `sudo pdsadmin account create`. All Bluesky PDS data (SQLite database, blob
+  `sudo docker exec pds goat pds admin account create --handle <handle> --email <email> --password <password>` (the handle must end in the PDS hostname). All Bluesky PDS data (SQLite database, blob
   store) lives on the encrypted EBS data volume that persists across instance
   replacement. For more detailed instructions, see the GitHub project.
 
@@ -58,7 +58,7 @@ delivery_option:
 
     - Route 53 hosted zone for DNS
     - ACM certificate for HTTPS (must cover the apex hostname and the *.<hostname> wildcard for user handles)
-  architecture_diagram_url: "https://ordinary-experts-aws-marketplace-pattern-artifacts.s3.amazonaws.com/blueskypds/2.2.0/diagram.png"
+  architecture_diagram_url: "https://ordinary-experts-aws-marketplace-pattern-artifacts.s3.amazonaws.com/blueskypds/2.3.0/diagram.png"
 
 # Repricing — consumed by scripts/marketplace_reprice.py in utilities 1.10.0+.
 # All UsageBasedPricingTerm dimensions in the offer will be set to this value.

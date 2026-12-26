@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 AWS Marketplace pattern that deploys a production-ready [Bluesky PDS](https://github.com/bluesky-social/pds) (Personal Data Server) on AWS. Ships as a CloudFormation template plus a custom AMI:
 
-1. **Custom AMI** built with Packer (Ubuntu 24.04 **arm64 / Graviton**, with Docker, nginx, PHP-FPM, and the PDS Docker image pre-pulled).
+1. **Custom AMI** built with Packer (Debian 13 "trixie" **arm64 / Graviton**, with Docker, nginx, PHP-FPM, and the PDS Docker image pre-pulled). SSH user `admin` (was `ubuntu` before 2.3.0).
 2. **CDK Infrastructure** (Python) that synthesizes to CloudFormation.
 3. **Marketplace product** (id `prod-ufpvcz32f2pdq`) — `prod-` style, not the older UUID format.
 
@@ -20,13 +20,15 @@ For upgrading the upstream PDS version, follow the cross-pattern process in [aws
 
 ### Blueskypds-specific notes
 
-- **Single version variable.** `PDS_VERSION` in `packer/ubuntu_2404_appinstall.sh` controls everything — both the `pdsadmin` script downloaded from `raw.githubusercontent.com/bluesky-social/pds/refs/tags/v$PDS_VERSION/pdsadmin.sh` and the `ghcr.io/bluesky-social/pds:$PDS_VERSION` Docker image pulled at AMI bake time. Bump the variable; that's it. (Bluesky uses bare-numeric tags like `0.4.219` — no leading `v` in the tag itself, although the `pdsadmin.sh` URL prefixes one.)
+- **Single version variable.** `PDS_VERSION` in `packer/debian_13_appinstall.sh` controls everything — both the `pdsadmin` script downloaded from `raw.githubusercontent.com/bluesky-social/pds/refs/tags/v$PDS_VERSION/pdsadmin.sh` and the `ghcr.io/bluesky-social/pds:$PDS_VERSION` Docker image pulled at AMI bake time. Bump the variable; that's it. (The image tags are bare-numeric like `0.4.7001`; the git tags and the `pdsadmin.sh` URL prefix a `v`.)
+- **Use `goat`, not `pdsadmin`.** Upstream deprecated `pdsadmin` in 0.4.7001. `goat` ships in the PDS image and reads `PDS_ADMIN_PASSWORD` from the container env, so admin commands run as `docker exec pds goat pds admin ...` (account create/list, `create-invites`) without passing the password. `pdsadmin` is still installed for compatibility, but its subcommands are fetched from upstream's `main` branch at run time and will stop working when upstream removes them.
+- **Invite codes stay required.** `pds.env` doesn't set `PDS_INVITE_REQUIRED`; unset has always meant required, and since 0.4.7001 the only way to turn invites off is `PDS_UNSAFE_DISABLE_INVITE_CODES=true`, which upstream forbids for internet-facing servers. Don't add it.
 - **No GitHub Releases for upstream.** `bluesky-social/pds` does not publish GitHub Releases — `gh release list` returns nothing. Use `gh api repos/bluesky-social/pds/tags --jq '.[].name' | head -20` (or check the dashboard's `foss_latest_version`, which falls back to highest semver-shaped tag).
 - **Graviton / arm64.** The packer preinstall is invoked with `--use-graviton`; the recommended instance is `t4g.small`. Don't switch to x86 without also rebuilding the base image / updating recommended instance type in `marketplace_config.yaml`.
 - **Singleton + EBS data volume.** `singleton=True` and `use_data_volume=True` on the `Asg` construct. All PDS state (SQLite DB, blob store) lives at `/data/pds` on the EBS volume, symlinked to `/pds`. Replacing the instance does not lose data; resizing the volume forces a reprovision via `AsgDataVolumeSize` change reflected in `user_data.sh`.
 - **Secrets are generated in-place.** `/root/check-secrets.py` (baked into the AMI by the packer script) lazily fills three keys into the instance secret on first boot if missing: `pds_jwt_secret`, `pds_admin_password`, `pds_plc_rotation_key_k256_private_key_hex`. The IAM role grants `secretsmanager:UpdateSecret` for this. **Don't pre-populate these secret keys** — let first-boot generation run, or you'll have a chicken-and-egg with the SES Lambda which also writes to the same secret.
-- **`.well-known/atproto-did` PHP handler.** nginx fronts `:443` with a self-signed cert and proxies most paths to PDS on `:3000`, but `/.well-known/atproto-did` is handled by a small PHP script (`php-fpm` 8.3) that resolves user handles → DIDs via the local PDS xrpc API. Don't remove the PHP block from `user_data.sh` or the nginx site config — handle resolution will break.
-- **Crawl request.** `RequestCrawlFromBluesky` parameter (default `true`) controls a `sleep 60 && pdsadmin request-crawl bsky.network` call at the end of user_data, registering the new PDS with the public Bluesky network. Disable for private/test stacks.
+- **`.well-known/atproto-did` PHP handler.** nginx fronts `:443` with a self-signed cert and proxies most paths to PDS on `:3000`, but `/.well-known/atproto-did` is handled by a small PHP script (`php-fpm`, PHP 8.4 on Debian 13; nginx uses the version-neutral `/run/php/php-fpm.sock`) that resolves user handles → DIDs via the local PDS xrpc API. Don't remove the PHP block from `user_data.sh` or the nginx site config — handle resolution will break.
+- **Crawl request.** `RequestCrawlFromBluesky` parameter (default `true`) controls a `sleep 60 && docker exec pds goat relay host request-crawl <hostname>` call at the end of user_data, registering the new PDS with the public Bluesky network. Disable for private/test stacks.
 - **Health check path.** ALB target group health check is `/xrpc/_health`.
 
 ## Development Environment
@@ -87,15 +89,15 @@ The `Asg` is wired with an extra IAM policy (`AllowUpdateInstanceSecret`) so the
 
 ### AMI build
 
-`packer/ami.json` + `packer/ubuntu_2404_appinstall.sh`. The install script:
+`packer/ami.json` (source: latest official `debian-13-arm64-*` AMI, owner `136693071363`, root device `/dev/xvda`) + `packer/debian_13_appinstall.sh`. The install script:
 
-1. Runs the shared preinstall (`ubuntu_2204_2404_preinstall.sh` from `aws-marketplace-utilities` at `SCRIPT_VERSION`) with `--use-graviton`.
-2. Installs Docker CE, nginx, php-fpm 8.3, sqlite3.
+1. Runs the shared preinstall (`debian_13_preinstall.sh` from `aws-marketplace-utilities` at `SCRIPT_VERSION`) with `--use-graviton`.
+2. Installs Docker CE (from Docker's official Debian apt repo), nginx, php-fpm, sqlite3.
 3. Drops the `.well-known/atproto-did` PHP handler.
-4. Downloads `pdsadmin` for `v$PDS_VERSION`.
+4. Downloads `pdsadmin` for `v$PDS_VERSION` (deprecated upstream; kept for compatibility).
 5. Bakes `/root/check-secrets.py` (the lazy-secret-fill script) and the `pds.service` systemd unit.
 6. Pre-pulls `ghcr.io/bluesky-social/pds:$PDS_VERSION`.
-7. Runs the shared postinstall (`ubuntu_2204_2404_postinstall.sh`).
+7. Runs the shared postinstall (`debian_13_postinstall.sh`).
 
 The hardcoded `AMI_ID` and `AMI_NAME` constants near the top of `cdk/blueskypds/blueskypds_stack.py` are updated after every build.
 
@@ -107,54 +109,46 @@ The hardcoded `AMI_ID` and `AMI_NAME` constants near the top of `cdk/blueskypds/
 - Generates the self-signed cert at `/etc/ssl/{certs,private}/nginx-selfsigned.{crt,key}`.
 - Writes the nginx site config that proxies `/` → `localhost:3000` and routes `/.well-known/atproto-did` to PHP.
 - Calls `/root/check-secrets.py` to lazy-fill PDS keys into the instance secret.
-- Reads the secret via SSM (`/aws/reference/secretsmanager/${InstanceSecretName}`), URL-encodes the SMTP password, and writes `/data/pds/pds.env`.
+- Reads the secret via SSM (`/aws/reference/secretsmanager/${InstanceSecretName}`) into `/opt/oe/patterns/instance.json`, URL-encodes the SMTP password, and writes `/data/pds/pds.env`. Both files hold secrets and are written root-only (mode 600, under `umask 077`).
 - Appends the runtime restart/awslogs/ports/volume block to the AMI-baked `compose.yaml` (the AMI version only has `services.pds.image`; user-data adds the rest so awslogs picks up the per-stack log group).
 - `cfn-signal`s success.
-- Optionally calls `pdsadmin request-crawl bsky.network` based on `RequestCrawlFromBluesky`.
+- Optionally calls `docker exec pds goat relay host request-crawl <hostname>` based on `RequestCrawlFromBluesky`.
 
 ## Versioning conventions
 
 - **Pattern version** — set by git tag (`1.0.0`, etc.) and `git describe`. CDK reads it via `TEMPLATE_VERSION` env var or `git describe`.
-- **PDS version** — `PDS_VERSION` in `packer/ubuntu_2404_appinstall.sh`.
+- **PDS version** — `PDS_VERSION` in `packer/debian_13_appinstall.sh`.
 - **Common-library** — pinned in `cdk/requirements.txt` (`oe-patterns-cdk-common@<tag>`). This pattern uses the **plain `requirements.txt`** convention (no `setup.py` / `-e .`).
 
 ## Dependencies
 
 `cdk/requirements.txt`:
-- `aws-cdk-lib==2.120.0`
+- `aws-cdk-lib==2.225.0`
 - `constructs>=10.0.0,<11.0.0`
-- `oe-patterns-cdk-common@4.1.9`
+- `oe-patterns-cdk-common@4.11.0`
 
-`Dockerfile` base: `ordinaryexperts/aws-marketplace-patterns-devenv:2.5.3`.
-
-These pins are old and need to be bumped before the next release — see the planning notes in this repo's open `feature/upgrade` work.
+`Dockerfile` base: `ordinaryexperts/aws-marketplace-patterns-devenv:2.8.7`. Shared provisioning scripts: `SCRIPT_VERSION=1.13.0`.
 
 ## Files to update when releasing
 
-1. `packer/ubuntu_2404_appinstall.sh` — `PDS_VERSION`
-2. `cdk/blueskypds/blueskypds_stack.py` — `AMI_ID`, `AMI_NAME`
-3. `Makefile` `deploy` target — AMI parameter (currently bare `AsgAmiId` is implicit; should become `AsgAmiIdv<version>` once the convention is introduced)
+1. `packer/debian_13_appinstall.sh` — `PDS_VERSION`
+2. `cdk/blueskypds/blueskypds_stack.py` — `AMI_ID` and `NEXT_RELEASE_PREFIX` (`v<version>`, dots stripped)
+3. `Makefile` `deploy` target — `AsgAmiIdv<version>=<ami>`
 4. `cdk/requirements.txt` — common-library / cdk-lib bumps
 5. `Dockerfile` — devenv image
 6. `CHANGELOG.md`
-7. `marketplace_config.yaml` — once introduced (this repo currently only has the deprecated `plf_config.yaml`)
+7. `marketplace_config.yaml` — `architecture_diagram_url` version
 8. Git tag
+
+Unit tests: `make test-unit` (`cdk/tests/unit`).
 
 ## Git workflow
 
-- Default branches: `main`, `develop`. Active feature work currently on `feature/upgrade`.
-- Releases follow git-flow: `feature/* → develop → release/X.Y.Z → main + tag`.
-- **Don't `git commit` from Claude** — the user always commits manually (per global instructions).
+- Default branches: `main`, `develop`.
+- Releases follow git-flow: `feature/* → develop → release/X.Y.Z → main + tag`. Commit and release permissions are set in the parent folder's `CLAUDE.md`.
 - **Don't add commands to `common.mk`** — that file is managed in `aws-marketplace-utilities`.
 
 ## Known gaps in this repo
 
-These are deltas from the current pattern conventions used by mastodon/discourse/open-webui — likely worth addressing in the active upgrade work:
-
-- `Dockerfile` pins devenv `2.5.3`; `UPGRADE.md` requires `2.8.3+` for the Marketplace Catalog API workflow and current `marketplace.py` fixes. The Dockerfile also lacks `--break-system-packages` on `pip3 install` (needed for devenv `2.7.0+` / Ubuntu 24.04 / PEP 668).
-- `marketplace_config.yaml` does **not** exist — only the deprecated `plf_config.yaml`. `make marketplace-*` will not run until this is added.
-- `cdk/blueskypds/blueskypds_stack.py` uses the **bare `AsgAmiId`** parameter — no `NEXT_RELEASE_PREFIX` / `ami_id_param_name_suffix=` in the `Asg(...)` call. Convention is now `AsgAmiIdv<version>` so CFN sees AMI swaps as real parameter changes.
-- `aws-cdk-lib==2.120.0` and `oe-patterns-cdk-common==4.1.9` are well behind the current shared baseline.
-- No `diagram.png` at the repo root (it lives at `docs/aws-diagram.png`); `make publish-diagram` and the marketplace `architecture_diagram_url` need this.
-- No `test/integration/` playwright suite — only the taskcat smoke test.
-- `Makefile` `deploy` target hardcodes a `VpcId` / `VpcPrivateSubnet*Id` / `VpcPublicSubnet*Id` set; if those VPC IDs no longer exist in `oe-patterns-dev`, remove the parameters and let CDK create a fresh VPC (matches taskcat behavior).
+- `test/integration/` covers health, `describeServer`, the `.well-known/atproto-did` handler and TLS, but not account creation or posting (those need writes to the public PLC directory).
+- cdk-common's `Asg` defaults `root_volume_device_name` to `/dev/sda1`; this pattern doesn't set `root_volume_size`, so the Debian AMI's `/dev/xvda` root is used as-is. Set `root_volume_device_name="/dev/xvda"` if a root volume size is ever added.

@@ -26,8 +26,8 @@ else:
     except:
         template_version = "CICD"
 
-AMI_ID = "ami-017ae06ea0dae1b1b"  # ordinary-experts-patterns-blueskypds-2.2.0-20261214-0259 (dev AMI)
-NEXT_RELEASE_PREFIX = "v220"
+AMI_ID = "ami-08734d62baf4f101e"  # ordinary-experts-patterns-blueskypds-2.3.0-20261226-0800 (dev AMI)
+NEXT_RELEASE_PREFIX = "v230"
 
 class BlueskypdsStack(Stack):
 
@@ -120,9 +120,13 @@ class BlueskypdsStack(Stack):
             "FirstUseInstructions",
             description="Instructions for getting started",
             value="""
-To create an initial user, log into the EC2 instance using SSM Sessions Manager, then run the following:
+To create an initial user, log into the EC2 instance using SSM Session Manager, then run the following (replace the handle and email; the handle must end in the PDS hostname):
 
-sudo pdsadmin account create
+sudo docker exec pds goat pds admin account create --handle alice.<hostname> --email alice@example.com --password <password>
+
+To create an invite code for a user signing up from the Bluesky app instead:
+
+sudo docker exec pds goat pds admin create-invites
 
 For more information, see the GitHub repository:
 
