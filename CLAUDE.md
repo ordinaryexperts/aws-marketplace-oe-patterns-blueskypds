@@ -53,7 +53,7 @@ AWS_PROFILE=oe-patterns-dev make deploy
 make update-common
 ```
 
-This wgets `common.mk` at the version pinned in the root `Makefile` (currently `1.6.0` — bump along with devenv image upgrades). Most `make` targets are defined there.
+This wgets `common.mk` at the version pinned in the root `Makefile` (currently `1.13.0` — bump along with devenv image upgrades). Most `make` targets are defined there.
 
 ## Common Commands
 
@@ -64,6 +64,7 @@ This wgets `common.mk` at the version pinned in the root `Makefile` (currently `
 - `make synth` / `make synth-to-file` — synthesize CFN; writes `dist/template.yaml` for the `-to-file` variant
 - `make diff` — diff against deployed stack
 - `make lint`
+- `make test-unit` — CDK unit tests (`cdk/tests/unit`)
 - `make deploy` / `make destroy` — single dev stack via the hardcoded params in this repo's `Makefile`
 - `make test-main` — taskcat run (see `test/main-test/.taskcat.yml`)
 - `make ami-ec2-build TEMPLATE_VERSION=<v>` — build AMI under the current `AWS_PROFILE`
@@ -99,7 +100,7 @@ The `Asg` is wired with an extra IAM policy (`AllowUpdateInstanceSecret`) so the
 6. Pre-pulls `ghcr.io/bluesky-social/pds:$PDS_VERSION`.
 7. Runs the shared postinstall (`debian_13_postinstall.sh`).
 
-The hardcoded `AMI_ID` and `AMI_NAME` constants near the top of `cdk/blueskypds/blueskypds_stack.py` are updated after every build.
+The hardcoded `AMI_ID` constant (with the AMI name in its comment) near the top of `cdk/blueskypds/blueskypds_stack.py` is updated after every build.
 
 ### User data
 
