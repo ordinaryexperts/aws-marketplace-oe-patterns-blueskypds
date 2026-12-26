@@ -85,6 +85,17 @@ def test_user_data_requests_crawl_with_goat():
     assert "pdsadmin request-crawl" not in ud
 
 
+def test_crawl_request_waits_for_public_hostname():
+    # The relay fetches describeServer at the public hostname; asking before DNS
+    # resolves and the ALB target is healthy fails with HostNotFound
+    ud = user_data(synth())
+    crawl = ud.index("goat relay host request-crawl")
+    wait = ud.index('curl -fsS -o /dev/null --max-time 10 "https://${Hostname}/xrpc/com.atproto.server.describeServer"')
+    assert wait < crawl
+    assert "for attempt in $(seq 1 40)" in ud
+    assert "sleep 60" not in ud
+
+
 def test_first_use_instructions_use_goat():
     t = synth()
     out = t.to_json()["Outputs"]["FirstUseInstructions"]["Value"]

@@ -235,11 +235,25 @@ success=$?
 cfn-signal --exit-code $success --stack ${AWS::StackName} --resource Asg --region ${AWS::Region}
 
 # maybe request crawl based on value of RequestCrawlFromBluesky parameter
-sleep 60
 if [[ $success -eq 0 && "${RequestCrawlFromBluesky}" == "true" ]]
 then
+    # The relay checks this PDS at its public hostname, which only answers once
+    # the DNS record resolves and the ALB target is healthy (5 checks, 30s apart).
+    # A fixed sleep raced both, so wait for the PDS to answer there, then ask,
+    # retrying: the relay's resolver may still cache an earlier "no such host".
     # goat ships in the PDS image (pdsadmin is deprecated upstream); its relay
-    # defaults to https://bsky.network
-    docker exec pds goat relay host request-crawl ${Hostname}
+    # defaults to https://bsky.network. Best effort: the PDS also notifies the
+    # relays in PDS_CRAWLERS itself.
+    CRAWL_REQUESTED=false
+    for attempt in $(seq 1 40); do
+        if curl -fsS -o /dev/null --max-time 10 "https://${Hostname}/xrpc/com.atproto.server.describeServer" \
+            && docker exec pds goat relay host request-crawl ${Hostname}; then
+            CRAWL_REQUESTED=true
+            break
+        fi
+        sleep 30
+    done
+    if [[ "$CRAWL_REQUESTED" != "true" ]]; then
+        echo "WARNING: the crawl request to bsky.network did not succeed; run 'sudo docker exec pds goat relay host request-crawl ${Hostname}' later"
+    fi
 fi
-

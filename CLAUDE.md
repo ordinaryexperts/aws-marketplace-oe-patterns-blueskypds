@@ -139,6 +139,7 @@ The hardcoded `AMI_ID` constant (with the AMI name in its comment) near the top 
 5. `Dockerfile` — devenv image
 6. `CHANGELOG.md`
 7. `marketplace_config.yaml` — `architecture_diagram_url` version
+   - `test/integration/config.yaml` — `expected_version` (the PDS version)
 8. Git tag
 
 Unit tests: `make test-unit` (`cdk/tests/unit`).
