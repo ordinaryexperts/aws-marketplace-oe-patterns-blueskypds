@@ -1,5 +1,6 @@
 import json
 import pathlib
+import re
 
 import aws_cdk as core
 import aws_cdk.assertions as assertions
@@ -79,27 +80,36 @@ def test_user_data_writes_secrets_root_only():
     assert "set -x" not in ud
 
 
-def test_user_data_requests_crawl_with_goat():
+def test_user_data_makes_no_external_calls():
+    # Marketplace rejects user data that reaches external endpoints at boot.
+    # Only IMDS (http://169.254.169.254) and AWS APIs are allowed; the PDS
+    # notifies its relays (PDS_CRAWLERS) itself once it runs.
     ud = user_data(synth())
-    assert "docker exec pds goat relay host request-crawl ${Hostname}" in ud
-    assert "pdsadmin request-crawl" not in ud
+    assert "request-crawl" not in ud
+    assert "curl https://" not in ud
+    assert not re.search(r"curl[^\n]*https://", ud)
+    for cmd in ("wget ", "docker pull", "pip install", "git clone", "apt-get", "apt install"):
+        assert cmd not in ud, cmd
+    for url in re.findall(r"curl[^\n]*?(https?://[^\s\"']+)", ud):
+        assert url.startswith("http://169.254.169.254/"), url
 
 
-def test_crawl_request_waits_for_public_hostname():
-    # The relay fetches describeServer at the public hostname; asking before DNS
-    # resolves and the ALB target is healthy fails with HostNotFound
+def test_compose_never_pulls_at_boot():
     ud = user_data(synth())
-    crawl = ud.index("goat relay host request-crawl")
-    wait = ud.index('curl -fsS -o /dev/null --max-time 10 "https://${Hostname}/xrpc/com.atproto.server.describeServer"')
-    assert wait < crawl
-    assert "for attempt in $(seq 1 40)" in ud
-    assert "sleep 60" not in ud
+    assert "pull_policy: never" in ud
+
+
+def test_crawlers_follow_request_crawl_parameter():
+    ud = user_data(synth())
+    assert 'if [[ "${RequestCrawlFromBluesky}" == "true" ]]; then\n    PDS_CRAWLERS="https://bsky.network"' in ud
+    assert 'PDS_CRAWLERS="$PDS_CRAWLERS"' in ud
 
 
 def test_first_use_instructions_use_goat():
     t = synth()
     out = t.to_json()["Outputs"]["FirstUseInstructions"]["Value"]
     assert "docker exec pds goat pds admin account create" in out
+    assert "docker exec pds goat relay host request-crawl <hostname>" in out
     assert "pdsadmin" not in out
 
 

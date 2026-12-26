@@ -45,7 +45,7 @@ class BlueskypdsStack(Stack):
             "RequestCrawlFromBluesky",
             allowed_values=[ "true", "false" ],
             default="true",
-            description="Request that this PDS be crawled by Bluesky network"
+            description="If 'true', the PDS asks the Bluesky relay (https://bsky.network, set as PDS_CRAWLERS) to crawl it whenever its repos change, so its accounts federate with the Bluesky network. If 'false', PDS_CRAWLERS is left empty and the PDS is not announced to any relay."
         )
 
         # dns
@@ -127,6 +127,10 @@ sudo docker exec pds goat pds admin account create --handle alice.<hostname> --e
 To create an invite code for a user signing up from the Bluesky app instead:
 
 sudo docker exec pds goat pds admin create-invites
+
+The PDS asks the relays in PDS_CRAWLERS to crawl it whenever its repos change. To ask the Bluesky relay again by hand:
+
+sudo docker exec pds goat relay host request-crawl <hostname>
 
 For more information, see the GitHub repository:
 

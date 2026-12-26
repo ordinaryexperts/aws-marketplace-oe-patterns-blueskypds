@@ -58,5 +58,21 @@ Invite codes are required for sign-ups. Don't disable them on an internet-facing
 
 `pdsadmin` is still installed for compatibility, but upstream deprecated it in PDS 0.4.7001 and will remove it.
 
+The PDS asks the relays in `PDS_CRAWLERS` to crawl it whenever its repos change (at most every 20 minutes). To ask the Bluesky relay again by hand, for example after a long period without posts:
+
+    $ sudo docker exec pds goat relay host request-crawl pds.example.com
+
+### External connections
+
+Bluesky PDS is a federated server. Once running, it:
+
+- contacts the relays in `PDS_CRAWLERS` (`https://bsky.network` by default; empty when the `RequestCrawlFromBluesky` parameter is `false`) to ask them to crawl it;
+- contacts the PLC directory (`https://plc.directory`) to create and update account DIDs;
+- forwards app requests to the Bluesky AppView (`https://api.bsky.app`) and moderation reports to `https://mod.bsky.app`;
+- sends email through Amazon SES;
+- is fetched by other AT Protocol servers (relays, AppViews, other PDSes), which read the public repos and blobs of its accounts.
+
+The instance does not download code at boot: the PDS image and all software come from the AMI. No customer data is sent to Ordinary Experts.
+
 If you connect over SSH with an EC2 key pair, the SSH user is `admin` (Debian). Before 2.3.0 it was `ubuntu`.
 

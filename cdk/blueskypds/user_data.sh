@@ -186,6 +186,15 @@ chmod 700 /data/pds
 # symlink /pds to /data/pds
 ln -sfn /data/pds /pds
 
+# The PDS itself asks these relays to crawl it whenever its repos change (at
+# most every 20 minutes), so the boot script makes no network calls of its own.
+# An empty list keeps the PDS private.
+if [[ "${RequestCrawlFromBluesky}" == "true" ]]; then
+    PDS_CRAWLERS="https://bsky.network"
+else
+    PDS_CRAWLERS=""
+fi
+
 umask 077
 cat <<PDS_CONFIG >"/data/pds/pds.env"
 PDS_HOSTNAME="${Hostname}"
@@ -200,7 +209,7 @@ PDS_BSKY_APP_VIEW_URL="https://api.bsky.app"
 PDS_BSKY_APP_VIEW_DID="did:web:api.bsky.app"
 PDS_REPORT_SERVICE_URL="https://mod.bsky.app"
 PDS_REPORT_SERVICE_DID="did:plc:ar7c4by46qjdydhdevvrndac"
-PDS_CRAWLERS="https://bsky.network"
+PDS_CRAWLERS="$PDS_CRAWLERS"
 PDS_EMAIL_SMTP_URL=smtp://$ACCESS_KEY_ID:$SMTP_PASSWORD@email-smtp.${AWS::Region}.amazonaws.com:587/
 PDS_EMAIL_FROM_ADDRESS=no-reply@${Hostname}
 LOG_ENABLED=true
@@ -213,6 +222,8 @@ INSTANCE_ID=$(curl -H "X-aws-ec2-metadata-token: $TOKEN" -s http://169.254.169.2
 
 # append the rest of the runtime config to the compose.yaml that was created in AMI
 cat <<EOF >> /root/compose.yaml
+    # the image is baked into the AMI; never pull at boot
+    pull_policy: never
     restart: unless-stopped
     logging:
       driver: awslogs
@@ -233,27 +244,3 @@ systemctl enable pds
 systemctl restart pds
 success=$?
 cfn-signal --exit-code $success --stack ${AWS::StackName} --resource Asg --region ${AWS::Region}
-
-# maybe request crawl based on value of RequestCrawlFromBluesky parameter
-if [[ $success -eq 0 && "${RequestCrawlFromBluesky}" == "true" ]]
-then
-    # The relay checks this PDS at its public hostname, which only answers once
-    # the DNS record resolves and the ALB target is healthy (5 checks, 30s apart).
-    # A fixed sleep raced both, so wait for the PDS to answer there, then ask,
-    # retrying: the relay's resolver may still cache an earlier "no such host".
-    # goat ships in the PDS image (pdsadmin is deprecated upstream); its relay
-    # defaults to https://bsky.network. Best effort: the PDS also notifies the
-    # relays in PDS_CRAWLERS itself.
-    CRAWL_REQUESTED=false
-    for attempt in $(seq 1 40); do
-        if curl -fsS -o /dev/null --max-time 10 "https://${Hostname}/xrpc/com.atproto.server.describeServer" \
-            && docker exec pds goat relay host request-crawl ${Hostname}; then
-            CRAWL_REQUESTED=true
-            break
-        fi
-        sleep 30
-    done
-    if [[ "$CRAWL_REQUESTED" != "true" ]]; then
-        echo "WARNING: the crawl request to bsky.network did not succeed; run 'sudo docker exec pds goat relay host request-crawl ${Hostname}' later"
-    fi
-fi

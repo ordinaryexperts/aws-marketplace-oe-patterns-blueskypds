@@ -28,7 +28,7 @@ For upgrading the upstream PDS version, follow the cross-pattern process in [aws
 - **Singleton + EBS data volume.** `singleton=True` and `use_data_volume=True` on the `Asg` construct. All PDS state (SQLite DB, blob store) lives at `/data/pds` on the EBS volume, symlinked to `/pds`. Replacing the instance does not lose data; resizing the volume forces a reprovision via `AsgDataVolumeSize` change reflected in `user_data.sh`.
 - **Secrets are generated in-place.** `/root/check-secrets.py` (baked into the AMI by the packer script) lazily fills three keys into the instance secret on first boot if missing: `pds_jwt_secret`, `pds_admin_password`, `pds_plc_rotation_key_k256_private_key_hex`. The IAM role grants `secretsmanager:UpdateSecret` for this. **Don't pre-populate these secret keys** — let first-boot generation run, or you'll have a chicken-and-egg with the SES Lambda which also writes to the same secret.
 - **`.well-known/atproto-did` PHP handler.** nginx fronts `:443` with a self-signed cert and proxies most paths to PDS on `:3000`, but `/.well-known/atproto-did` is handled by a small PHP script (`php-fpm`, PHP 8.4 on Debian 13; nginx uses the version-neutral `/run/php/php-fpm.sock`) that resolves user handles → DIDs via the local PDS xrpc API. Don't remove the PHP block from `user_data.sh` or the nginx site config — handle resolution will break.
-- **Crawl request.** `RequestCrawlFromBluesky` parameter (default `true`) controls a `sleep 60 && docker exec pds goat relay host request-crawl <hostname>` call at the end of user_data, registering the new PDS with the public Bluesky network. Disable for private/test stacks.
+- **No network calls at boot.** AWS Marketplace rejected 2.3.0's first submission (SCAN_ERROR) because user data reached external endpoints (a `curl https://<hostname>` wait loop plus `goat relay host request-crawl` to bsky.network). User data may only use IMDS and AWS APIs; everything else (the PDS image included) comes from the AMI, and compose runs with `pull_policy: never`. Unit tests enforce this. The PDS announces itself: `Sequencer.sequenceEvts()` calls `crawlers.notifyOfUpdate()`, which sends `requestCrawl` to each relay in `PDS_CRAWLERS` on repo events, at most every 20 minutes. The `RequestCrawlFromBluesky` parameter sets `PDS_CRAWLERS` (`true` → `https://bsky.network`, `false` → empty). Manual re-request: `docker exec pds goat relay host request-crawl <hostname>`.
 - **Health check path.** ALB target group health check is `/xrpc/_health`.
 
 ## Development Environment
@@ -113,7 +113,6 @@ The hardcoded `AMI_ID` constant (with the AMI name in its comment) near the top 
 - Reads the secret via SSM (`/aws/reference/secretsmanager/${InstanceSecretName}`) into `/opt/oe/patterns/instance.json`, URL-encodes the SMTP password, and writes `/data/pds/pds.env`. Both files hold secrets and are written root-only (mode 600, under `umask 077`).
 - Appends the runtime restart/awslogs/ports/volume block to the AMI-baked `compose.yaml` (the AMI version only has `services.pds.image`; user-data adds the rest so awslogs picks up the per-stack log group).
 - `cfn-signal`s success.
-- Optionally calls `docker exec pds goat relay host request-crawl <hostname>` based on `RequestCrawlFromBluesky`.
 
 ## Versioning conventions
 
