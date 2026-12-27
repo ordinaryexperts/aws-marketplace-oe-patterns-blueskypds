@@ -39,25 +39,40 @@ To deploy, subscribe to the product and then launch the provided CloudFormation 
 
 ### Post-deploy setup
 
-After an initial deployment, you can create an initial user by connecting to the instance via the SSM Sessions Manager, then using `pdsadmin`.
+After an initial deployment, create the first user by connecting to the instance with SSM Session Manager and running `goat`, the admin CLI that ships in the PDS container. It reads the PDS admin password from the container's environment, so you don't need to look it up. The handle must end in your PDS hostname:
 
-See more info here:
+    $ sudo docker exec pds goat pds admin account create \
+        --handle myhandle.pds.example.com \
+        --email myemail@mydomain.com \
+        --password 'choose-a-strong-password'
 
-https://github.com/bluesky-social/pds/tree/main?tab=readme-ov-file#creating-an-account-using-pdsadmin
+To let someone sign up from the Bluesky app instead, create an invite code and give it to them:
 
-Here is an example, starting from when SSM Sessions Manager connects to the instance:
+    $ sudo docker exec pds goat pds admin create-invites
 
-    $ sudo su -
-    root@ip-10-0-1-246:~# pdsadmin account create
-    Enter an email address (e.g. alice@blueskypds-dylan.dev.patterns.ordinaryexperts.com): myemail@mydomain.com
-    Enter a handle (e.g. alice.blueskypds-dylan.dev.patterns.ordinaryexperts.com): myhandle.blueskypds-dylan.dev.patterns.ordinaryexperts.com
+Run `sudo docker exec pds goat pds admin --help` for the other commands (list accounts, take down, reset a password). See also:
 
-    Account created successfully!
-    -----------------------------
-    Handle   : myhandle.blueskypds-dylan.dev.patterns.ordinaryexperts.com
-    DID      : did:plc:wbhuylqx5of2rnqn4o5pfncj
-    Password : p0HeBeIctF0p53KBkxBb608V
-    -----------------------------
-    Save this password, it will not be displayed again.
+https://github.com/bluesky-social/pds#creating-an-account
 
-    root@ip-10-0-1-246:~#
+Invite codes are required for sign-ups. Don't disable them on an internet-facing PDS: open servers are targeted by spam sign-up scripts, and relays may throttle or block them.
+
+`pdsadmin` is still installed for compatibility, but upstream deprecated it in PDS 0.4.7001 and will remove it.
+
+The PDS asks the relays in `PDS_CRAWLERS` to crawl it whenever its repos change (at most every 20 minutes). To ask the Bluesky relay again by hand, for example after a long period without posts:
+
+    $ sudo docker exec pds goat relay host request-crawl pds.example.com
+
+### External connections
+
+Bluesky PDS is a federated server. Once running, it:
+
+- contacts the relays in `PDS_CRAWLERS` (`https://bsky.network` by default; empty when the `RequestCrawlFromBluesky` parameter is `false`) to ask them to crawl it;
+- contacts the PLC directory (`https://plc.directory`) to create and update account DIDs;
+- forwards app requests to the Bluesky AppView (`https://api.bsky.app`) and moderation reports to `https://mod.bsky.app`;
+- sends email through Amazon SES;
+- is fetched by other AT Protocol servers (relays, AppViews, other PDSes), which read the public repos and blobs of its accounts.
+
+The instance does not download code at boot: the PDS image and all software come from the AMI. No customer data is sent to Ordinary Experts.
+
+If you connect over SSH with an EC2 key pair, the SSH user is `admin` (Debian). Before 2.3.0 it was `ubuntu`.
+

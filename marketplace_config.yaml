@@ -21,18 +21,29 @@ template_pattern: "blueskypds"
 include_standalone_ami: false
 
 # AMI / OS metadata
-operating_system: "UBUNTU"
-operating_system_version: "24.04"
-username: "ubuntu"
+operating_system: "DEBIAN"
+operating_system_version: "13"
+username: "admin"
 recommended_instance_type: "t4g.small"
 
 usage_instructions: >-
   Run the stack, providing valid parameters. When the stack creation completes,
   go to the outputs of the stack and open the URL in your browser. To create the
   initial user account, connect to the EC2 instance via Session Manager and run
-  `sudo pdsadmin account create`. All Bluesky PDS data (SQLite database, blob
+  `sudo docker exec pds goat pds admin account create --handle <handle> --email <email> --password <password>` (the handle must end in the PDS hostname). All Bluesky PDS data (SQLite database, blob
   store) lives on the encrypted EBS data volume that persists across instance
-  replacement. For more detailed instructions, see the GitHub project.
+  replacement. To ask the Bluesky relay to crawl the PDS again by hand, run
+  `sudo docker exec pds goat relay host request-crawl <hostname>`.
+  EXTERNAL CONNECTIONS: Bluesky PDS is a federated AT Protocol server. Once
+  running, it contacts the relays in PDS_CRAWLERS (https://bsky.network by
+  default; empty when the RequestCrawlFromBluesky parameter is false) to ask them
+  to crawl it, contacts https://plc.directory to create and update account DIDs,
+  forwards app requests to the Bluesky AppView (https://api.bsky.app) and
+  moderation reports to https://mod.bsky.app, and sends email through Amazon
+  SES. Other AT Protocol servers fetch the public repos and blobs of its
+  accounts. The instance downloads no code at boot (all software, including the
+  PDS image, is in the AMI), and no customer data is sent to Ordinary Experts.
+  For more detailed instructions, see the GitHub project.
 
 # CloudFormation delivery option details
 delivery_option:
@@ -58,7 +69,7 @@ delivery_option:
 
     - Route 53 hosted zone for DNS
     - ACM certificate for HTTPS (must cover the apex hostname and the *.<hostname> wildcard for user handles)
-  architecture_diagram_url: "https://ordinary-experts-aws-marketplace-pattern-artifacts.s3.amazonaws.com/blueskypds/2.2.0/diagram.png"
+  architecture_diagram_url: "https://ordinary-experts-aws-marketplace-pattern-artifacts.s3.amazonaws.com/blueskypds/2.3.0/diagram.png"
 
 # Repricing — consumed by scripts/marketplace_reprice.py in utilities 1.10.0+.
 # All UsageBasedPricingTerm dimensions in the offer will be set to this value.

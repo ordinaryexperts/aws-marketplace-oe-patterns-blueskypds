@@ -1,5 +1,27 @@
 # Unreleased
 
+# 2.3.0
+
+* Base image is now Debian 13 (trixie) instead of Ubuntu 24.04: Debian provides free security updates for its full package set, where Ubuntu LTS puts many fixes behind Ubuntu Pro
+* The default SSH user is now `admin` (was `ubuntu`). Update any SSH scripts or key-pair access that log in as `ubuntu`; Session Manager access is unchanged
+* Docker Engine is now installed from Docker's official Debian apt repository; PHP-FPM (for the `/.well-known/atproto-did` handle handler) is now PHP 8.4
+* Upgrade Bluesky PDS from `0.4.5069` to `0.4.7001` (`@atproto/pds` 0.5.69 -> 0.7.1, goat 0.2.7 -> 0.2.11)
+  * On first start the PDS runs a database migration (adds tables for permissioned spaces). No action is needed. The spaces preparation started by 2.2.0 now runs right away instead of being spread over up to 24 hours (upstream set `PDS_SPACES_MIGRATION_JITTER_WINDOW_MS=0`)
+  * `pdsadmin` is deprecated upstream and will be removed in a future release. Use `goat`, which ships in the PDS container, e.g. `sudo docker exec pds goat pds admin account create --handle <handle> --email <email> --password <password>` or `sudo docker exec pds goat pds admin create-invites`. `pdsadmin` is still installed for now. The stack's first-use instructions now use `goat`
+  * Invite codes remain required for sign-ups (unchanged). Upstream deprecated `PDS_INVITE_REQUIRED=false` (still honoured, with a startup warning) in favour of `PDS_UNSAFE_DISABLE_INVITE_CODES=true`, and supports disabling invites only for servers that aren't reachable from the internet
+  * Hostnames of user-supplied URLs are now resolved with a DNS resolver instead of the system lookup; set `PDS_USE_SYSTEM_DNS_LOOKUP=true` to restore the old behaviour
+* The boot script no longer requests a crawl from the Bluesky relay or makes any other connection outside AWS at boot. The PDS itself asks the relays in `PDS_CRAWLERS` to crawl it whenever its repos change (an account is created, a post is made), at most every 20 minutes, so a new PDS is announced with its first account. The `RequestCrawlFromBluesky` parameter now sets `PDS_CRAWLERS`: `true` (default) uses `https://bsky.network`; `false` leaves it empty, so the PDS is not announced to any relay (before, `false` only skipped the boot-time request and the PDS still notified bsky.network). To ask the relay again by hand: `sudo docker exec pds goat relay host request-crawl <hostname>`
+* The PDS container is started with `pull_policy: never`: the image always comes from the AMI
+* The instance secret file (`/opt/oe/patterns/instance.json`) and `/data/pds/pds.env` are now written root-only (mode 600)
+* Upgrade oe-patterns-cdk-common 4.7.0 -> 4.11.0: the ASG system log group (boot and OS logs) now keeps events for 90 days instead of 2 years. On stack update CloudFormation changes the retention in place and CloudWatch then expires system log events older than 90 days. The application log group keeps 2 years
+* Shared provisioning scripts 1.6.0 -> 1.13.0
+* Bump versioned AMI parameter to `AsgAmiIdv230`
+
+## Upgrade notes
+
+* Updating the stack replaces the instance. The PDS data volume (SQLite databases, blobs, `pds.env`) is detached from the old instance and attached to the new one unchanged; accounts, posts and handles carry over
+* In the stack-update wizard, set the new `AsgAmiIdv230` parameter (it replaces `AsgAmiIdv220`)
+
 # 2.2.0
 
 * Upgrade Bluesky PDS from `0.4.5009` to `0.4.5069`

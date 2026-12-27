@@ -137,7 +137,7 @@ server {
     location = /.well-known/atproto-did {
         root /var/www/html;
         include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/var/run/php/php8.3-fpm.sock;
+        fastcgi_pass unix:/run/php/php-fpm.sock;
         fastcgi_param SCRIPT_FILENAME $document_root/.well-known/atproto-did;
         include fastcgi_params;
     }
@@ -158,11 +158,19 @@ systemctl restart nginx
 
 /root/check-secrets.py ${AWS::Region} ${InstanceSecretName}
 
+# the instance secret and pds.env hold credentials: root-only (umask 077 around
+# the writes; chmod also fixes files written by an earlier version)
+mkdir -p /opt/oe/patterns
+chmod 700 /opt/oe/patterns
+OLD_UMASK=$(umask)
+umask 077
 aws ssm get-parameter \
     --name "/aws/reference/secretsmanager/${InstanceSecretName}" \
     --with-decryption \
     --query Parameter.Value \
 | jq -r . > /opt/oe/patterns/instance.json
+umask "$OLD_UMASK"
+chmod 600 /opt/oe/patterns/instance.json
 
 ACCESS_KEY_ID=$(cat /opt/oe/patterns/instance.json | jq -r .access_key_id)
 # should be URL encoded...
@@ -178,6 +186,16 @@ chmod 700 /data/pds
 # symlink /pds to /data/pds
 ln -sfn /data/pds /pds
 
+# The PDS itself asks these relays to crawl it whenever its repos change (at
+# most every 20 minutes), so the boot script makes no network calls of its own.
+# An empty list keeps the PDS private.
+if [[ "${RequestCrawlFromBluesky}" == "true" ]]; then
+    PDS_CRAWLERS="https://bsky.network"
+else
+    PDS_CRAWLERS=""
+fi
+
+umask 077
 cat <<PDS_CONFIG >"/data/pds/pds.env"
 PDS_HOSTNAME="${Hostname}"
 PDS_JWT_SECRET="$PDS_JWT_SECRET"
@@ -191,17 +209,21 @@ PDS_BSKY_APP_VIEW_URL="https://api.bsky.app"
 PDS_BSKY_APP_VIEW_DID="did:web:api.bsky.app"
 PDS_REPORT_SERVICE_URL="https://mod.bsky.app"
 PDS_REPORT_SERVICE_DID="did:plc:ar7c4by46qjdydhdevvrndac"
-PDS_CRAWLERS="https://bsky.network"
+PDS_CRAWLERS="$PDS_CRAWLERS"
 PDS_EMAIL_SMTP_URL=smtp://$ACCESS_KEY_ID:$SMTP_PASSWORD@email-smtp.${AWS::Region}.amazonaws.com:587/
 PDS_EMAIL_FROM_ADDRESS=no-reply@${Hostname}
 LOG_ENABLED=true
 PDS_CONFIG
+umask "$OLD_UMASK"
+chmod 600 /data/pds/pds.env
 
 TOKEN=$(curl -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
 INSTANCE_ID=$(curl -H "X-aws-ec2-metadata-token: $TOKEN" -s http://169.254.169.254/latest/meta-data/instance-id)
 
 # append the rest of the runtime config to the compose.yaml that was created in AMI
 cat <<EOF >> /root/compose.yaml
+    # the image is baked into the AMI; never pull at boot
+    pull_policy: never
     restart: unless-stopped
     logging:
       driver: awslogs
@@ -222,11 +244,3 @@ systemctl enable pds
 systemctl restart pds
 success=$?
 cfn-signal --exit-code $success --stack ${AWS::StackName} --resource Asg --region ${AWS::Region}
-
-# maybe request crawl based on value of RequestCrawlFromBluesky parameter
-sleep 60
-if [[ $success -eq 0 && "${RequestCrawlFromBluesky}" == "true" ]]
-then
-    pdsadmin request-crawl bsky.network
-fi
-
