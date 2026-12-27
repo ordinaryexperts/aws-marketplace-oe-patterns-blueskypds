@@ -5,7 +5,7 @@ application:
   name: "Bluesky PDS"
   health_endpoint: "/xrpc/_health"
   describe_server_endpoint: "/xrpc/com.atproto.server.describeServer"
-  expected_version: "0.4.219"
+  expected_version: "0.4.7001"
 
 aws:
   region: "us-east-1"

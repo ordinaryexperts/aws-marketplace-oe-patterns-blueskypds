@@ -1,36 +1,53 @@
-SCRIPT_VERSION=1.6.0
-SCRIPT_PREINSTALL=ubuntu_2204_2404_preinstall.sh
-SCRIPT_POSTINSTALL=ubuntu_2204_2404_postinstall.sh
+#!/bin/bash -eux
+# Packer's execute_command invokes this as `bash <path>`, which makes the
+# shebang's flags a no-op. Re-enable errexit/nounset/xtrace explicitly so
+# provisioning failures abort the build instead of silently shipping a
+# broken AMI.
+set -eux
+
+# aws-marketplace-utilities release with the shared pre/postinstall scripts
+SCRIPT_VERSION=1.13.0
+SCRIPT_PREINSTALL=debian_13_preinstall.sh
+SCRIPT_POSTINSTALL=debian_13_postinstall.sh
 
 # preinstall steps
-curl -O "https://raw.githubusercontent.com/ordinaryexperts/aws-marketplace-utilities/$SCRIPT_VERSION/packer_provisioning_scripts/$SCRIPT_PREINSTALL"
-chmod +x $SCRIPT_PREINSTALL
-./$SCRIPT_PREINSTALL --use-graviton
-rm $SCRIPT_PREINSTALL
+curl -fO --retry 5 --retry-all-errors "https://raw.githubusercontent.com/ordinaryexperts/aws-marketplace-utilities/$SCRIPT_VERSION/packer_provisioning_scripts/$SCRIPT_PREINSTALL"
+chmod +x "$SCRIPT_PREINSTALL"
+./"$SCRIPT_PREINSTALL" --use-graviton
+rm "$SCRIPT_PREINSTALL"
 
 #
 # Bluesky PDS
 #  * https://github.com/bluesky-social/pds?tab=readme-ov-file#self-hosting-pds
 #
 
-PDS_VERSION=0.4.5069
+PDS_VERSION=0.4.7001
 
-apt-get update && apt-get upgrade -y
+export DEBIAN_FRONTEND=noninteractive
 
-# prereqs
-apt-get install -y curl wget gnupg apt-transport-https lsb-release ca-certificates sqlite3 xxd
+# prereqs (xxd and openssl: check-secrets.py generates the PLC rotation key)
+apt-get -y install curl wget gnupg ca-certificates openssl sqlite3 xxd python3-boto3
 
-# docker
-mkdir -m 0755 -p /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-
-echo \
-  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu \
-  $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
-
+# Docker Engine from Docker's official Debian apt repository
+# https://docs.docker.com/engine/install/debian/#install-using-the-repository
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+cat <<DOCKER_SOURCES > /etc/apt/sources.list.d/docker.sources
+Types: deb
+URIs: https://download.docker.com/linux/debian
+Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+DOCKER_SOURCES
 apt-get update
-apt-get -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-
+# No Recommends: they pull in docker-ce-rootless-extras (unused here) and enlarge
+# the AMI's vulnerability-scan surface. apparmor is installed explicitly because
+# Debian's kernel enables AppArmor and dockerd needs apparmor_parser to load its
+# docker-default profile.
+apt-get -y install --no-install-recommends apparmor docker-ce docker-ce-cli containerd.io docker-compose-plugin
+mkdir -p /etc/docker
 cat <<DOCKERD_CONFIG >/etc/docker/daemon.json
 {
   "log-driver": "json-file",
@@ -41,9 +58,20 @@ cat <<DOCKERD_CONFIG >/etc/docker/daemon.json
 }
 DOCKERD_CONFIG
 
-apt-get update && apt-get install -y nginx php php-fpm php-curl
+if [ ! "${IN_DOCKER:-}" = true ]; then
+    systemctl enable docker
+    systemctl restart docker
+fi
+docker compose version
+
+# nginx + PHP-FPM serve /.well-known/atproto-did. Install php-fpm, not the `php`
+# metapackage, which would pull in Apache. nginx talks to the version-neutral
+# /run/php/php-fpm.sock, which Debian's php-fpm unit links to the versioned socket.
+apt-get -y install nginx php-fpm php-curl
+PHP_VER=$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')
+test -f "/etc/php/$PHP_VER/fpm/pool.d/www.conf"
 # allow php to run the atproto-did script
-echo 'security.limit_extensions = .php .php3 .php4 .php5 .php7 atproto-did' >> /etc/php/8.3/fpm/pool.d/www.conf
+echo 'security.limit_extensions = .php .php3 .php4 .php5 .php7 atproto-did' >> "/etc/php/$PHP_VER/fpm/pool.d/www.conf"
 mkdir -p /var/www/html/.well-known
 cat <<'EOF' > /var/www/html/.well-known/atproto-did
 <?php
@@ -85,14 +113,18 @@ EOF
 # remove default site
 rm -f /etc/nginx/sites-enabled/default
 
-curl --silent --show-error --fail \
+# pdsadmin is deprecated upstream (use `docker exec pds goat pds admin ...`); it is
+# kept for compatibility with existing runbooks. Its subcommands are fetched from
+# upstream's main branch at run time.
+curl --silent --show-error --fail --retry 5 --retry-all-errors \
      --output "/usr/local/bin/pdsadmin" \
      "https://raw.githubusercontent.com/bluesky-social/pds/refs/tags/v$PDS_VERSION/pdsadmin.sh"
 chmod +x /usr/local/bin/pdsadmin
 
+# the instance secret is written here at boot: root-only
 mkdir -p /opt/oe/patterns
+chmod 700 /opt/oe/patterns
 
-apt-get update && apt-get install -y python3-boto3
 cat <<EOF > /root/check-secrets.py
 #!/usr/bin/env python3
 
@@ -167,10 +199,12 @@ services:
     container_name: pds
     image: ghcr.io/bluesky-social/pds:$PDS_VERSION
 EOF
-docker compose --file /root/compose.yaml pull
+if [ ! "${IN_DOCKER:-}" = true ]; then
+    docker compose --file /root/compose.yaml pull
+fi
 
 # post install steps
-curl -O "https://raw.githubusercontent.com/ordinaryexperts/aws-marketplace-utilities/$SCRIPT_VERSION/packer_provisioning_scripts/$SCRIPT_POSTINSTALL"
+curl -fO --retry 5 --retry-all-errors "https://raw.githubusercontent.com/ordinaryexperts/aws-marketplace-utilities/$SCRIPT_VERSION/packer_provisioning_scripts/$SCRIPT_POSTINSTALL"
 chmod +x "$SCRIPT_POSTINSTALL"
 ./"$SCRIPT_POSTINSTALL"
-rm $SCRIPT_POSTINSTALL
+rm "$SCRIPT_POSTINSTALL"

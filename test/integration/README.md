@@ -27,6 +27,6 @@ pytest -v
 
 ## Not covered (yet)
 
-- pdsadmin account create + login flow (requires writes to PLC directory and SES sandbox exit)
+- goat account create + login flow (requires writes to PLC directory and SES sandbox exit)
 - Federation / firehose connectivity
 - Wildcard handle resolution after account creation

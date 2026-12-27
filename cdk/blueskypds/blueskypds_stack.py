@@ -26,8 +26,8 @@ else:
     except:
         template_version = "CICD"
 
-AMI_ID = "ami-0c7eac622f426e532"  # ordinary-experts-patterns-blueskypds-2.2.0-20261214-1025
-NEXT_RELEASE_PREFIX = "v220"
+AMI_ID = "ami-07aca0e9302edc4fe"  # ordinary-experts-patterns-blueskypds-2.3.0-20261226-0840
+NEXT_RELEASE_PREFIX = "v230"
 
 class BlueskypdsStack(Stack):
 
@@ -45,7 +45,7 @@ class BlueskypdsStack(Stack):
             "RequestCrawlFromBluesky",
             allowed_values=[ "true", "false" ],
             default="true",
-            description="Request that this PDS be crawled by Bluesky network"
+            description="If 'true', the PDS asks the Bluesky relay (https://bsky.network, set as PDS_CRAWLERS) to crawl it whenever its repos change, so its accounts federate with the Bluesky network. If 'false', PDS_CRAWLERS is left empty and the PDS is not announced to any relay."
         )
 
         # dns
@@ -120,9 +120,17 @@ class BlueskypdsStack(Stack):
             "FirstUseInstructions",
             description="Instructions for getting started",
             value="""
-To create an initial user, log into the EC2 instance using SSM Sessions Manager, then run the following:
+To create an initial user, log into the EC2 instance using SSM Session Manager, then run the following (replace the handle and email; the handle must end in the PDS hostname):
 
-sudo pdsadmin account create
+sudo docker exec pds goat pds admin account create --handle alice.<hostname> --email alice@example.com --password <password>
+
+To create an invite code for a user signing up from the Bluesky app instead:
+
+sudo docker exec pds goat pds admin create-invites
+
+The PDS asks the relays in PDS_CRAWLERS to crawl it whenever its repos change. To ask the Bluesky relay again by hand:
+
+sudo docker exec pds goat relay host request-crawl <hostname>
 
 For more information, see the GitHub repository:
 
