@@ -1,5 +1,7 @@
 # Unreleased
 
+* The instance now reports success to CloudFormation only once the PDS serves: `/xrpc/_health` must return 200 from the container and through nginx (the path the load balancer checks) within 10 minutes. Before, the signal was sent as soon as the container was started, so a stack create or update could complete while the PDS was still starting, and a PDS that never came up was reported as a success. A PDS that fails to start or doesn't answer in time now fails the create or update (and rolls back an update)
+
 # 2.3.0
 
 * Base image is now Debian 13 (trixie) instead of Ubuntu 24.04: Debian provides free security updates for its full package set, where Ubuntu LTS puts many fixes behind Ubuntu Pro
