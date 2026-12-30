@@ -2,6 +2,10 @@
 
 A FOSSonCloud AWS Marketplace Product
 
+## Deploy with an AI agent
+
+AI coding agents (Claude Code, Codex, Kiro, Cursor and others) can deploy this stack for you. Point your agent at the [deploy guide](https://fossoncloud.com/deploy/bluesky-pds/) ([Markdown](https://fossoncloud.com/deploy/bluesky-pds/index.md)), or install the [FOSSonCloud agent skill](https://github.com/ordinaryexperts/fossoncloud-agent-skills) and ask: "Install Bluesky PDS on AWS". The only step you do yourself is subscribing on AWS Marketplace.
+
 ## Overview
 
 The [Bluesky PDS on AWS by FOSSonCloud Marketplace product](https://aws.amazon.com/marketplace/pp/prodview-i2neneoxrdcko) is a CloudFormation template with a custom AMI which provisions a production-ready [Bluesky PDS](https://github.com/bluesky-social/pds) system. It uses the following AWS services:
