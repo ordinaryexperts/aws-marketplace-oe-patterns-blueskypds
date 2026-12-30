@@ -1,5 +1,6 @@
 # Unreleased
 
+* Boot now fails (signals CloudFormation FAILURE) instead of starting the PDS with a secret that is missing, empty or `null` (a failed Secrets Manager or Parameter Store fetch, or a failed `check-secrets.py`). Before, a missing key was written into `pds.env` as the literal string `null` (e.g. `PDS_JWT_SECRET="null"`) and the PDS still passed its health check.
 * The instance now reports success to CloudFormation only once the PDS serves: `/xrpc/_health` must return 200 from the container and through nginx (the path the load balancer checks) within 10 minutes. Before, the signal was sent as soon as the container was started, so a stack create or update could complete while the PDS was still starting, and a PDS that never came up was reported as a success. A PDS that fails to start or doesn't answer in time now fails the create or update (and rolls back an update)
 
 # 2.3.0

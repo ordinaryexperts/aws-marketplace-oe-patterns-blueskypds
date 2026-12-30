@@ -1,5 +1,15 @@
 #!/bin/bash
 
+# fail MSG: signal CloudFormation FAILURE and stop instead of running a broken instance
+fail() { echo "ERROR: $1"; cfn-signal --exit-code 1 --stack ${AWS::StackName} --resource Asg --region ${AWS::Region}; exit 1; }
+# need_keys FILE KEY...: fail unless the JSON in FILE has a value for each KEY (a failed
+# fetch leaves FILE empty, and jq -r turns a missing key into "null")
+need_keys() {
+    local f=$1; shift
+    jq -e '. as $o | all($ARGS.positional[]; (($o[.] // "") | tostring) != "")' "$f" --args "$@" >/dev/null \
+        || fail "$f has no value for one of: $*"
+}
+
 # aws cloudwatch
 cat <<'EOF' > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
 {
@@ -156,7 +166,7 @@ server {
 EOF
 systemctl restart nginx
 
-/root/check-secrets.py ${AWS::Region} ${InstanceSecretName}
+/root/check-secrets.py ${AWS::Region} ${InstanceSecretName} || fail "check-secrets.py could not generate the instance secrets"
 
 # the instance secret and pds.env hold credentials: root-only (umask 077 around
 # the writes; chmod also fixes files written by an earlier version)
@@ -170,6 +180,8 @@ aws ssm get-parameter \
     --query Parameter.Value \
 | jq -r . > /opt/oe/patterns/instance.json
 umask "$OLD_UMASK"
+need_keys /opt/oe/patterns/instance.json access_key_id smtp_password pds_jwt_secret \
+    pds_admin_password pds_plc_rotation_key_k256_private_key_hex
 chmod 600 /opt/oe/patterns/instance.json
 
 ACCESS_KEY_ID=$(cat /opt/oe/patterns/instance.json | jq -r .access_key_id)
