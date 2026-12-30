@@ -241,6 +241,32 @@ cat <<EOF >> /root/compose.yaml
 EOF
 
 systemctl enable pds
-systemctl restart pds
-success=$?
+
+# Signal success only once the PDS serves: /xrpc/_health must answer 200 both
+# from the container (:3000) and through nginx (:443, the path the ALB target
+# group checks). pds.service is a oneshot `docker compose up --detach`, so a
+# clean restart only means the container was created. A failed restart, or no
+# 200 within PDS_HEALTH_TIMEOUT seconds, signals failure. The wait stays inside
+# the ASG's 15-minute signal timeout.
+PDS_HEALTH_TIMEOUT=600
+success=1
+if systemctl restart pds; then
+    PDS_HEALTH_DEADLINE=$(( $(date +%s) + PDS_HEALTH_TIMEOUT ))
+    while :; do
+        PDS_CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/xrpc/_health)
+        NGINX_CODE=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1/xrpc/_health)
+        if [ "$PDS_CODE" = "200" ] && [ "$NGINX_CODE" = "200" ]; then
+            echo "PDS healthy (pds $PDS_CODE, nginx $NGINX_CODE)"
+            success=0
+            break
+        fi
+        if [ "$(date +%s)" -ge "$PDS_HEALTH_DEADLINE" ]; then
+            echo "PDS not healthy after $PDS_HEALTH_TIMEOUT seconds (pds $PDS_CODE, nginx $NGINX_CODE)"
+            break
+        fi
+        sleep 5
+    done
+else
+    echo "systemctl restart pds failed"
+fi
 cfn-signal --exit-code $success --stack ${AWS::StackName} --resource Asg --region ${AWS::Region}

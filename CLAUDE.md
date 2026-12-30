@@ -28,7 +28,7 @@ For upgrading the upstream PDS version, follow the cross-pattern process in [aws
 - **Singleton + EBS data volume.** `singleton=True` and `use_data_volume=True` on the `Asg` construct. All PDS state (SQLite DB, blob store) lives at `/data/pds` on the EBS volume, symlinked to `/pds`. Replacing the instance does not lose data; resizing the volume forces a reprovision via `AsgDataVolumeSize` change reflected in `user_data.sh`.
 - **Secrets are generated in-place.** `/root/check-secrets.py` (baked into the AMI by the packer script) lazily fills three keys into the instance secret on first boot if missing: `pds_jwt_secret`, `pds_admin_password`, `pds_plc_rotation_key_k256_private_key_hex`. The IAM role grants `secretsmanager:UpdateSecret` for this. **Don't pre-populate these secret keys** — let first-boot generation run, or you'll have a chicken-and-egg with the SES Lambda which also writes to the same secret.
 - **`.well-known/atproto-did` PHP handler.** nginx fronts `:443` with a self-signed cert and proxies most paths to PDS on `:3000`, but `/.well-known/atproto-did` is handled by a small PHP script (`php-fpm`, PHP 8.4 on Debian 13; nginx uses the version-neutral `/run/php/php-fpm.sock`) that resolves user handles → DIDs via the local PDS xrpc API. Don't remove the PHP block from `user_data.sh` or the nginx site config — handle resolution will break.
-- **No network calls at boot.** AWS Marketplace rejected 2.3.0's first submission (SCAN_ERROR) because user data reached external endpoints (a `curl https://<hostname>` wait loop plus `goat relay host request-crawl` to bsky.network). User data may only use IMDS and AWS APIs; everything else (the PDS image included) comes from the AMI, and compose runs with `pull_policy: never`. Unit tests enforce this. The PDS announces itself: `Sequencer.sequenceEvts()` calls `crawlers.notifyOfUpdate()`, which sends `requestCrawl` to each relay in `PDS_CRAWLERS` on repo events, at most every 20 minutes. The `RequestCrawlFromBluesky` parameter sets `PDS_CRAWLERS` (`true` → `https://bsky.network`, `false` → empty). Manual re-request: `docker exec pds goat relay host request-crawl <hostname>`.
+- **No network calls at boot.** AWS Marketplace rejected 2.3.0's first submission (SCAN_ERROR) because user data reached external endpoints (a `curl https://<hostname>` wait loop plus `goat relay host request-crawl` to bsky.network). User data may only use IMDS, AWS APIs and the instance's own loopback (the readiness check); everything else (the PDS image included) comes from the AMI, and compose runs with `pull_policy: never`. Unit tests enforce this. The PDS announces itself: `Sequencer.sequenceEvts()` calls `crawlers.notifyOfUpdate()`, which sends `requestCrawl` to each relay in `PDS_CRAWLERS` on repo events, at most every 20 minutes. The `RequestCrawlFromBluesky` parameter sets `PDS_CRAWLERS` (`true` → `https://bsky.network`, `false` → empty). Manual re-request: `docker exec pds goat relay host request-crawl <hostname>`.
 - **Health check path.** ALB target group health check is `/xrpc/_health`.
 
 ## Development Environment
@@ -53,7 +53,7 @@ AWS_PROFILE=oe-patterns-dev make deploy
 make update-common
 ```
 
-This wgets `common.mk` at the version pinned in the root `Makefile` (currently `1.13.0` — bump along with devenv image upgrades). Most `make` targets are defined there.
+This wgets `common.mk` at the version pinned in the root `Makefile` (currently `1.15.0` — bump along with devenv image upgrades). Most `make` targets are defined there.
 
 ## Common Commands
 
@@ -112,7 +112,7 @@ The hardcoded `AMI_ID` constant (with the AMI name in its comment) near the top 
 - Calls `/root/check-secrets.py` to lazy-fill PDS keys into the instance secret.
 - Reads the secret via SSM (`/aws/reference/secretsmanager/${InstanceSecretName}`) into `/opt/oe/patterns/instance.json`, URL-encodes the SMTP password, and writes `/data/pds/pds.env`. Both files hold secrets and are written root-only (mode 600, under `umask 077`).
 - Appends the runtime restart/awslogs/ports/volume block to the AMI-baked `compose.yaml` (the AMI version only has `services.pds.image`; user-data adds the rest so awslogs picks up the per-stack log group).
-- `cfn-signal`s success.
+- Waits (up to 600 s) for `/xrpc/_health` to return 200 on `127.0.0.1:3000` and through nginx on `https://127.0.0.1/`, then `cfn-signal`s success; a failed `systemctl restart pds` or the timeout signals `--exit-code 1`. Unit tests run this tail of the script with stubbed commands.
 
 ## Versioning conventions
 
@@ -127,7 +127,7 @@ The hardcoded `AMI_ID` constant (with the AMI name in its comment) near the top 
 - `constructs>=10.0.0,<11.0.0`
 - `oe-patterns-cdk-common@4.11.0`
 
-`Dockerfile` base: `ordinaryexperts/aws-marketplace-patterns-devenv:2.8.7`. Shared provisioning scripts: `SCRIPT_VERSION=1.13.0`.
+`Dockerfile` base: `ordinaryexperts/aws-marketplace-patterns-devenv:2.8.7`. Shared provisioning scripts: `SCRIPT_VERSION=1.15.0`.
 
 ## Files to update when releasing
 

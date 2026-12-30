@@ -1,6 +1,8 @@
 import json
+import os
 import pathlib
 import re
+import subprocess
 
 import aws_cdk as core
 import aws_cdk.assertions as assertions
@@ -27,10 +29,10 @@ def user_data(t):
 
 def test_versioned_ami_parameter():
     t = synth()
-    assert NEXT_RELEASE_PREFIX == "v230"
+    assert NEXT_RELEASE_PREFIX == "v231"
     params = t.to_json()["Parameters"]
-    assert "AsgAmiIdv230" in params
-    assert "AsgAmiIdv220" not in params
+    assert "AsgAmiIdv231" in params
+    assert "AsgAmiIdv230" not in params
 
 
 def test_singleton_asg_with_data_volume_and_wildcard_dns():
@@ -82,16 +84,18 @@ def test_user_data_writes_secrets_root_only():
 
 def test_user_data_makes_no_external_calls():
     # Marketplace rejects user data that reaches external endpoints at boot.
-    # Only IMDS (http://169.254.169.254) and AWS APIs are allowed; the PDS
-    # notifies its relays (PDS_CRAWLERS) itself once it runs.
+    # Only IMDS (http://169.254.169.254), the instance's own loopback (the
+    # readiness check) and AWS APIs are allowed; the PDS notifies its relays
+    # (PDS_CRAWLERS) itself once it runs.
     ud = user_data(synth())
     assert "request-crawl" not in ud
     assert "curl https://" not in ud
-    assert not re.search(r"curl[^\n]*https://", ud)
     for cmd in ("wget ", "docker pull", "pip install", "git clone", "apt-get", "apt install"):
         assert cmd not in ud, cmd
-    for url in re.findall(r"curl[^\n]*?(https?://[^\s\"']+)", ud):
-        assert url.startswith("http://169.254.169.254/"), url
+    urls = re.findall(r"curl[^\n]*?(https?://[^\s\"']+)", ud)
+    assert urls
+    for url in urls:
+        assert url.startswith(("http://169.254.169.254/", "http://127.0.0.1:", "https://127.0.0.1/")), url
 
 
 def test_compose_never_pulls_at_boot():
@@ -127,7 +131,7 @@ def test_packer_targets_debian_13_arm64():
 def test_appinstall_versions_and_docker_repo():
     s = (REPO / "packer" / "debian_13_appinstall.sh").read_text()
     assert "\nPDS_VERSION=0.4.7001\n" in s
-    assert "\nSCRIPT_VERSION=1.13.0\n" in s
+    assert "\nSCRIPT_VERSION=1.15.0\n" in s
     assert "SCRIPT_PREINSTALL=debian_13_preinstall.sh" in s
     assert "SCRIPT_POSTINSTALL=debian_13_postinstall.sh" in s
     assert "--use-graviton" in s
@@ -135,3 +139,109 @@ def test_appinstall_versions_and_docker_repo():
     assert "linux/ubuntu" not in s
     assert "/etc/php/8.3" not in s
     assert "\nset -eux\n" in s
+
+
+# --- readiness gate before cfn-signal -------------------------------------
+#
+# The tail of the user data (from `systemctl enable pds` to `cfn-signal`) is
+# run in bash with systemctl, curl, date, sleep and cfn-signal stubbed on PATH,
+# so the exit code sent to CloudFormation is checked for each outcome.
+
+STUBS = {
+    "systemctl": """#!/bin/bash
+if [ "$1" = restart ]; then exit "$STUB_RESTART_RC"; fi
+exit 0
+""",
+    # :3000 is the container, anything else is nginx. The PDS answers
+    # $STUB_PDS_CODE once it has been asked $STUB_PDS_AFTER times (000 before).
+    "curl": """#!/bin/bash
+for a in "$@"; do url="$a"; done
+if [[ "$url" == *:3000/* ]]; then
+    n=$(cat "$STUB_DIR/pds_calls" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_DIR/pds_calls"
+    if [ "$n" -gt "$STUB_PDS_AFTER" ]; then printf '%s' "$STUB_PDS_CODE"; else printf '000'; fi
+else
+    printf '%s' "$STUB_NGINX_CODE"
+fi
+""",
+    # a clock that moves 60s per call
+    "date": """#!/bin/bash
+t=$(cat "$STUB_DIR/clock" 2>/dev/null || echo 1000000); t=$((t + 60)); echo "$t" > "$STUB_DIR/clock"
+echo "$t"
+""",
+    "sleep": "#!/bin/bash\nexit 0\n",
+    "cfn-signal": "#!/bin/bash\necho \"$@\" > \"$STUB_DIR/signal\"\n",
+}
+
+
+def readiness_tail():
+    ud = user_data(synth())
+    tail = ud[ud.index("systemctl enable pds"):]
+    tail = (tail.replace("${AWS::StackName}", "teststack")
+            .replace("${AWS::Region}", "us-east-1")
+            .replace("${AsgReprovisionString}", "x"))
+    assert "${" not in tail, tail
+    return tail
+
+
+def run_readiness(tmp_path, restart_rc=0, pds_code="200", pds_after=0, nginx_code="200"):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    for name, body in STUBS.items():
+        f = bindir / name
+        f.write_text(body)
+        f.chmod(0o755)
+    script = tmp_path / "tail.sh"
+    script.write_text("#!/bin/bash\n" + readiness_tail())
+    env = dict(os.environ,
+               PATH=f"{bindir}:{os.environ['PATH']}",
+               STUB_DIR=str(tmp_path),
+               STUB_RESTART_RC=str(restart_rc),
+               STUB_PDS_CODE=pds_code,
+               STUB_PDS_AFTER=str(pds_after),
+               STUB_NGINX_CODE=nginx_code)
+    subprocess.run(["bash", str(script)], env=env, check=True, timeout=60,
+                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    signal = (tmp_path / "signal").read_text().split()
+    assert signal[signal.index("--resource") + 1] == "Asg"
+    assert signal[signal.index("--stack") + 1] == "teststack"
+    calls = int((tmp_path / "pds_calls").read_text()) if (tmp_path / "pds_calls").exists() else 0
+    return signal[signal.index("--exit-code") + 1], calls
+
+
+def test_signal_success_once_pds_answers(tmp_path):
+    code, calls = run_readiness(tmp_path, pds_after=3)
+    assert code == "0"
+    assert calls == 4  # kept polling while the PDS refused connections
+
+
+def test_signal_failure_when_restart_fails(tmp_path):
+    code, calls = run_readiness(tmp_path, restart_rc=1)
+    assert code == "1"
+    assert calls == 0
+
+
+def test_signal_failure_when_pds_never_answers(tmp_path):
+    code, calls = run_readiness(tmp_path, pds_after=10**6)
+    assert code == "1"
+    assert 1 <= calls <= 12  # gave up at the deadline
+
+
+def test_signal_failure_when_pds_unhealthy(tmp_path):
+    code, _ = run_readiness(tmp_path, pds_code="503", pds_after=0)
+    assert code == "1"
+
+
+def test_signal_failure_when_nginx_not_serving(tmp_path):
+    # the ALB checks through nginx; a PDS that answers on :3000 is not enough
+    code, _ = run_readiness(tmp_path, nginx_code="502")
+    assert code == "1"
+
+
+def test_health_wait_fits_signal_timeout():
+    ud = user_data(synth())
+    timeout = int(re.search(r"\nPDS_HEALTH_TIMEOUT=(\d+)\n", ud).group(1))
+    t = synth().to_json()
+    asg = next(r for r in t["Resources"].values() if r["Type"] == "AWS::AutoScaling::AutoScalingGroup")
+    signal_timeout = asg["CreationPolicy"]["ResourceSignal"]["Timeout"]
+    minutes = int(re.fullmatch(r"PT(\d+)M", signal_timeout).group(1))
+    assert timeout < minutes * 60
