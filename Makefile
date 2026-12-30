@@ -27,7 +27,7 @@ deploy: build
 	--require-approval never \
 	--parameters AlbCertificateArn=arn:aws:acm:us-east-1:992593896645:certificate/3baa5b8c-1d38-4b7f-b265-52f2d297c602 \
 	--parameters AlbIngressCidr=0.0.0.0/0 \
-	--parameters AsgAmiIdv231=ami-08734d62baf4f101e \
+	--parameters AsgAmiIdv231=ami-0fb75fc70c3f324b7 \
 	--parameters AsgDataVolumeSize=102 \
 	--parameters AsgReprovisionString=20241219.1 \
 	--parameters AsgDiskUsageAlarmThreshold=75 \
