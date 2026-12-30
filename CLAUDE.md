@@ -53,7 +53,7 @@ AWS_PROFILE=oe-patterns-dev make deploy
 make update-common
 ```
 
-This wgets `common.mk` at the version pinned in the root `Makefile` (currently `1.13.0` — bump along with devenv image upgrades). Most `make` targets are defined there.
+This wgets `common.mk` at the version pinned in the root `Makefile` (currently `1.15.0` — bump along with devenv image upgrades). Most `make` targets are defined there.
 
 ## Common Commands
 
@@ -127,7 +127,7 @@ The hardcoded `AMI_ID` constant (with the AMI name in its comment) near the top 
 - `constructs>=10.0.0,<11.0.0`
 - `oe-patterns-cdk-common@4.11.0`
 
-`Dockerfile` base: `ordinaryexperts/aws-marketplace-patterns-devenv:2.8.7`. Shared provisioning scripts: `SCRIPT_VERSION=1.13.0`.
+`Dockerfile` base: `ordinaryexperts/aws-marketplace-patterns-devenv:2.8.7`. Shared provisioning scripts: `SCRIPT_VERSION=1.15.0`.
 
 ## Files to update when releasing
 

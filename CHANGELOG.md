@@ -1,6 +1,14 @@
-# Unreleased
+# 2.3.1
 
 * The instance now reports success to CloudFormation only once the PDS serves: `/xrpc/_health` must return 200 from the container and through nginx (the path the load balancer checks) within 10 minutes. Before, the signal was sent as soon as the container was started, so a stack create or update could complete while the PDS was still starting, and a PDS that never came up was reported as a success. A PDS that fails to start or doesn't answer in time now fails the create or update (and rolls back an update)
+* The AMI is rebuilt with current Debian 13 package updates
+* Shared provisioning scripts 1.13.0 -> 1.15.0 (no change to the AMI build steps)
+* Bump versioned AMI parameter to `AsgAmiIdv231`
+
+## Upgrade notes
+
+* Updating the stack replaces the instance. The PDS data volume (SQLite databases, blobs, `pds.env`) is detached from the old instance and attached to the new one unchanged; accounts, posts and handles carry over
+* In the stack-update wizard, set the new `AsgAmiIdv231` parameter (it replaces `AsgAmiIdv230`)
 
 # 2.3.0
 
