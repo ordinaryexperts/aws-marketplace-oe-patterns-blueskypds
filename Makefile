@@ -1,7 +1,7 @@
 -include common.mk
 
 update-common:
-	wget -O common.mk https://raw.githubusercontent.com/ordinaryexperts/aws-marketplace-utilities/1.13.0/common.mk
+	wget -O common.mk https://raw.githubusercontent.com/ordinaryexperts/aws-marketplace-utilities/1.15.0/common.mk
 
 test-unit: build
 	docker compose run -w /code/cdk --rm devenv pytest tests/unit -v
@@ -27,7 +27,7 @@ deploy: build
 	--require-approval never \
 	--parameters AlbCertificateArn=arn:aws:acm:us-east-1:992593896645:certificate/3baa5b8c-1d38-4b7f-b265-52f2d297c602 \
 	--parameters AlbIngressCidr=0.0.0.0/0 \
-	--parameters AsgAmiIdv230=ami-08734d62baf4f101e \
+	--parameters AsgAmiIdv231=ami-08734d62baf4f101e \
 	--parameters AsgDataVolumeSize=102 \
 	--parameters AsgReprovisionString=20241219.1 \
 	--parameters AsgDiskUsageAlarmThreshold=75 \

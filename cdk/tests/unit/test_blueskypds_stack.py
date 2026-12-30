@@ -29,10 +29,10 @@ def user_data(t):
 
 def test_versioned_ami_parameter():
     t = synth()
-    assert NEXT_RELEASE_PREFIX == "v230"
+    assert NEXT_RELEASE_PREFIX == "v231"
     params = t.to_json()["Parameters"]
-    assert "AsgAmiIdv230" in params
-    assert "AsgAmiIdv220" not in params
+    assert "AsgAmiIdv231" in params
+    assert "AsgAmiIdv230" not in params
 
 
 def test_singleton_asg_with_data_volume_and_wildcard_dns():
@@ -131,7 +131,7 @@ def test_packer_targets_debian_13_arm64():
 def test_appinstall_versions_and_docker_repo():
     s = (REPO / "packer" / "debian_13_appinstall.sh").read_text()
     assert "\nPDS_VERSION=0.4.7001\n" in s
-    assert "\nSCRIPT_VERSION=1.13.0\n" in s
+    assert "\nSCRIPT_VERSION=1.15.0\n" in s
     assert "SCRIPT_PREINSTALL=debian_13_preinstall.sh" in s
     assert "SCRIPT_POSTINSTALL=debian_13_postinstall.sh" in s
     assert "--use-graviton" in s
