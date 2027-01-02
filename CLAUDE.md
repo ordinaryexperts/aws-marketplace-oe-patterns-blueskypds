@@ -125,9 +125,9 @@ The hardcoded `AMI_ID` constant (with the AMI name in its comment) near the top 
 `cdk/requirements.txt`:
 - `aws-cdk-lib==2.225.0`
 - `constructs>=10.0.0,<11.0.0`
-- `oe-patterns-cdk-common@4.11.0`
+- `oe-patterns-cdk-common@4.12.0`
 
-`Dockerfile` base: `ordinaryexperts/aws-marketplace-patterns-devenv:2.8.7`. Shared provisioning scripts: `SCRIPT_VERSION=1.15.0`.
+`Dockerfile` base: `ordinaryexperts/aws-marketplace-patterns-devenv:2.8.9`. Shared provisioning scripts: `SCRIPT_VERSION=1.16.1`.
 
 ## Files to update when releasing
 

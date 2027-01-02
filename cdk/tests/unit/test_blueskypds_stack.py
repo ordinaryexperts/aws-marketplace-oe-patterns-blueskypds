@@ -131,7 +131,7 @@ def test_packer_targets_debian_13_arm64():
 def test_appinstall_versions_and_docker_repo():
     s = (REPO / "packer" / "debian_13_appinstall.sh").read_text()
     assert "\nPDS_VERSION=0.4.7001\n" in s
-    assert "\nSCRIPT_VERSION=1.15.0\n" in s
+    assert "\nSCRIPT_VERSION=1.16.1\n" in s
     assert "SCRIPT_PREINSTALL=debian_13_preinstall.sh" in s
     assert "SCRIPT_POSTINSTALL=debian_13_postinstall.sh" in s
     assert "--use-graviton" in s
